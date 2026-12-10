@@ -15,7 +15,7 @@ Everything it needs is in this folder:
 | `templates/pr-evals.yml` | `.github/workflows/pr-evals.yml` | The workflow (3 jobs, below) |
 | `scripts/ci_config.py` | `evals/ci_config.py` | Reads the PR description, pins dataset and scorer versions |
 | `scripts/compare.py` | `evals/compare.py` | Compares the two experiments, writes the PR comment, decides pass/fail |
-| `templates/eval_template.py` | `evals/eval_pr.py` (only if the repo has no eval yet) | An eval that follows the env contract below |
+| `templates/eval_template.py` | `evals/eval_pr.py` (only if the repo has no suitable eval, step 3) | Eval file wired to the user's dataset and scorers |
 
 `ci_config.py` and `compare.py` use only the Python standard library and the `bt` CLI.
 They run with the runner's `python3`, whatever language the app is written in.
@@ -54,90 +54,124 @@ max_drop: 0.1
 
 ## Prerequisites
 
-The check has three parts. Only the first lives in the repo. The other two live in
-Braintrust, and CI reads them and pins their versions but never creates them.
+The check has three parts:
 
 | Part | Lives in | Who makes it |
 | --- | --- | --- |
-| **Eval module**: a file that calls `Eval(...)` and defines the `task` | The repo (`EVAL_FILE`) | The coding agent (this skill, step 2) |
 | **Dataset**: the rows to run | Braintrust | The user, beforehand: Loop, a dataset pipeline, the UI or the SDK |
 | **Scorers**: code scorers or LLM judges | Braintrust | The user, beforehand: usually Loop, or `bt`/the UI |
+| **Eval file**: calls `Eval(...)`, defines the `task`, and uses that dataset and those scorers | The repo (`EVAL_FILE`) | Already in the repo, or built by you in step 3 |
 
-The eval module has to be in the repo because it's the only part that changes between the
-two runs. Each side runs its own checkout's `task`, which calls that branch's app code. The
-dataset and scorers are references (`init_dataset(..., version=)` and
+CI reads the dataset and scorers and pins their versions, but never creates them. The eval
+file has to be in the repo because it's the only part that changes between the two runs:
+each side runs its own checkout's `task`, which calls that branch's app code. The dataset
+and scorers are passed in as references (`init_dataset(..., version=)` and
 `init_function(..., version=)`), so both sides score against identical data and logic.
 
-Check all of the following before writing any files. If any is missing or wrong, stop and
-tell the user what to fix. Don't build the dataset or scorers yourself unless they ask.
+Tools: **the `bt` CLI** must be installed and logged in (`bt status`). If it isn't, the user
+installs it with `curl -fsSL https://bt.dev/cli/install.sh | bash` and runs
+`bt login --oauth`. You also need the **GitHub CLI** (`gh auth status`), and the repo needs
+a GitHub remote. Use `bt` for every Braintrust lookup in this skill, and add `--json` to
+anything you parse.
 
-- **The `bt` CLI** is installed and logged in (`bt status`). If not, the user installs it
-  with `curl -fsSL https://bt.dev/cli/install.sh | bash` and logs in with `bt login --oauth`.
-  Use `bt` for every Braintrust lookup in this skill. Add `--json` to anything you parse.
-- **GitHub CLI** (`gh auth status`), and the repo has a GitHub remote.
-- **The dataset exists:** `bt datasets list -p <project> --json`.
-- **The dataset's rows fit the task.** Fetch a few with
-  `bt datasets view <dataset> -p <project> --json --full --limit 3` and check each of these:
-  - **`input` is exactly what the app's entry point takes.** For a chat agent that's usually
-    the user's message, not a whole trace, a span list or a messages array. Datasets built
-    from traces (especially by Loop or the UI) often store the full trace as `input`. The
-    task then hands the app something it can't use: every row errors or scores 0 on both
-    branches, and the comparison means nothing. Fix it in one of two ways:
-    - ask the user to rebuild the dataset with `input` set to just the request (for Loop:
-      "set input to just the user's question, the root span's input"); or
-    - have `task()` extract the request from the stored trace, and say that you did.
-  - **`expected` holds correct answers, not the app's original output.** Trace-derived
-    datasets sometimes copy the trace's output into `expected`. Scorers built on that reward
-    the old behavior, so a real fix shows up as a regression. If `expected` matches what the
-    app said in the source traces, tell the user it needs real reference answers first.
-  - **`expected` has the fields the scorers read.** For example, if a code scorer reads
-    `expected.must_include`, every row needs it.
-- **The scorers exist:** `bt scorers list -p <project> --json` returns at least one. For each
-  one, read its logic in the same output: `function_data.data.code` for code scorers, or
-  `prompt_data.prompt.messages` for LLM judges. Confirm it reads fields the dataset has
-  (`input`, `output`, `expected`, `metadata`). A scorer built for a different dataset shape
-  will quietly score everything 0 or 1.
+Steps 1–3 cover the prerequisites. Check each one first, and only build what's missing.
 
 ## Steps
 
-### 1. Look at the repo
+### 1. Find the dataset and scorers the user created
 
-Find out:
-- the app's entry point the eval should call, and the type of its argument. It must match
-  the dataset's `input`;
-- whether an eval file already exists (`Eval(` in Python, `Eval(` from `braintrust` in TS);
-- how dependencies are installed (`uv`, `pip`, `poetry`, `npm`, `pnpm`…).
+Don't build these yourself unless the user asks. Find out what exists:
 
-Ask the user which Braintrust project, dataset and scorers to use if they haven't said.
+```bash
+bt datasets list -p <project> --json     # name, id, created
+bt scorers list -p <project> --json      # slug, name, function_data / prompt_data
+```
 
-### 2. Make the eval follow the env contract
+If the user named the dataset and scorers, check that they're in the output. If they didn't,
+show what's there (the newest dataset and every scorer are the likely picks) and confirm
+before going on. If there's no dataset or no scorer, stop: tell the user to create them
+first, for example by asking Loop in the Braintrust app to build a dataset from their traces
+and then scorers for it.
+
+Write down the project, the dataset name and the scorer slugs. The eval file, the repo
+variables and the PR description all use them.
+
+### 2. Check that the dataset and scorers fit together
+
+Fetch a few rows with `bt datasets view <dataset> -p <project> --json --full --limit 3`, and
+read each scorer's logic from `bt scorers list` (`function_data.data.code` for code scorers,
+`prompt_data.prompt.messages` for LLM judges). Check:
+
+- **`input` is something the app can take.** For a chat agent that's usually the user's
+  message, not a whole trace, a span list or a messages array. Datasets built from traces
+  (especially by Loop or the UI) often store the full trace as `input`. If so, either ask the
+  user to rebuild it with `input` set to just the request (for Loop: "set input to just the
+  user's question, the root span's input"), or plan for `task()` to pull the request out of
+  the stored trace in step 3, and tell the user.
+- **`expected` holds correct answers, not the app's original output.** Trace-derived
+  datasets sometimes copy the trace's output into `expected`. Scorers built on that reward
+  the old behavior, so a real fix shows up as a regression. If `expected` matches what the
+  app said in the source traces, tell the user it needs real reference answers first.
+- **Each scorer reads fields the rows have** (`input`, `output`, `expected.<field>`,
+  `metadata.<field>`). For example, a code scorer that reads `expected.must_include` needs it
+  on every row. A scorer built for a different dataset shape quietly scores everything 0 or 1.
+
+If something doesn't fit, stop and tell the user what to fix in Braintrust.
+
+### 3. The eval file: check it, or build it
 
 The workflow drives the eval only through environment variables:
 
 | Variable | Meaning |
 | --- | --- |
-| `BRAINTRUST_PROJECT` | Project with the dataset and scorers (required) |
-| `EVAL_DATASET` | Dataset name (required) |
+| `BRAINTRUST_PROJECT` | Project with the dataset and scorers |
+| `EVAL_DATASET` | Dataset name |
 | `EVAL_DATASET_VERSION` | Pin the dataset version (`init_dataset(..., version=)`) |
-| `EVAL_SCORERS` | Comma-separated scorer slugs (default: all saved scorers) |
+| `EVAL_SCORERS` | Comma-separated scorer slugs |
 | `EVAL_SCORER_VERSIONS` | JSON `{slug: version}` (`init_function(project, slug, version=)`) |
 | `EVAL_TRIALS` | Runs per row (`trial_count=`) |
 | `EVAL_EXPERIMENT` | Experiment name (`experiment_name=`) |
 | `EVAL_GIT_REF` | Store in experiment metadata |
 
-- **No eval yet:** copy `templates/eval_template.py` to `evals/eval_pr.py` and replace
-  `task()` with a call into the app's real entry point. Don't reimplement the app in the eval.
-  `task(input, hooks)` gets one row's `input` and returns the output the scorers see as
-  `output`. If the app raises or returns an error, raise in `task()` so the row is recorded
-  as an error, not scored as an empty answer.
-- **An existing eval:** add the variables above to it. The key lines are
-  `init_dataset(project=..., name=..., version=...)`,
-  `init_function(project, slug, version=...)` for each scorer, `trial_count`, and
-  `experiment_name`.
-- **TypeScript:** use the same contract with `initDataset({ project, dataset, version })` and
-  `initFunction({ projectName, slug, version })`.
+**First, check whether it's already done.** Search the repo for an existing eval (`Eval(`
+from `braintrust`, in Python or TypeScript). It counts as done only if all of these are true:
 
-### 3. Copy the CI files
+- `task` calls the app's real entry point, not a copy of the app's logic;
+- it loads the dataset from step 1 with `init_dataset`, and the scorers from step 1 by slug
+  with `init_function`, not local scorer code;
+- it reads the variables above;
+- `bt eval <file> --first 3` runs with no errors, and the scores aren't all 0 or all 1.
+
+If all are true, say so and go to step 4. If the file exists but fails some of them, fix only
+what's missing and keep the rest.
+
+**Otherwise, build it.**
+
+1. **Find the entry point.** Find the function the app uses to handle one request, and the
+   type of its argument. It has to accept the dataset's `input` from step 2, either directly
+   or after a small extraction in `task()`.
+2. **Start from the template.** Copy `templates/eval_template.py` to `evals/eval_pr.py`, or
+   to wherever the repo keeps evals. Fill in the defaults at the top with the values from
+   step 1 (`DEFAULT_PROJECT`, `DEFAULT_DATASET`, `DEFAULT_SCORERS`), so
+   `bt eval evals/eval_pr.py` works locally without any variables set. CI's variables still
+   override them.
+3. **Write `task(input, hooks)`.** Import the entry point and call it with the row's
+   `input`, then return what the scorers should see as `output`. Don't reimplement the app.
+   If the app returns an error, raise it, so the row is recorded as an error and not scored
+   as an empty answer. If the app needs setup (clients, config, env vars), do it the way the
+   app does at startup.
+4. **TypeScript apps:** write the same file in TS (`*.eval.ts`) with
+   `Eval(project, { data: initDataset({ project, dataset, version }), task, scores: [...] })`
+   and `initFunction({ projectName, slug, version })` for each scorer. Keep the same
+   variables.
+5. **Smoke-test it:** `bt eval evals/eval_pr.py --first 3`. It should create an experiment
+   with a score for every scorer and no errors. Open the rows (`bt view trace --json
+   --object-ref experiment:<id> --trace-id <root_span_id>`) and check that the task got the
+   right input and returned a sensible output. If every score is 0 or every row errors, go
+   back to step 2. Delete the smoke-test experiment afterwards with
+   `bt experiments delete <name> -p <project> --force`.
+
+### 4. Copy the CI files
 
 Copy the files from the table above. Then edit `.github/workflows/pr-evals.yml` where it
 says `CUSTOMIZE`:
@@ -153,7 +187,7 @@ says `CUSTOMIZE`:
 Leave the rest as it is: the base/head matrix, the artifact hand-off, the comment step and
 the gate.
 
-### 4. Test locally before pushing
+### 5. Test locally before pushing
 
 Run the same steps the workflow runs, against the real project:
 
@@ -169,10 +203,10 @@ BASE_LABEL=main HEAD_LABEL=local python3 evals/compare.py results-base.jsonl res
 
 `compare.py` should print a score table and `result=pass` or `result=fail`. Then sanity-check
 the numbers. If every score is 0 (or 1), or the eval logged errors, recheck that `input` and
-`expected` fit the task and scorers (see Prerequisites) before going further. Delete the test
+`expected` fit the task and scorers (step 2) before going further. Delete the test
 experiments afterwards with `bt experiments delete <name> -p <project> --force`.
 
-### 5. Configure GitHub
+### 6. Configure GitHub
 
 | Name | Kind | Value |
 | --- | --- | --- |
@@ -180,7 +214,9 @@ experiments afterwards with `bt experiments delete <name> -p <project> --force`.
 | `BRAINTRUST_PROJECT` | Variable (required) | The project name |
 | `EVAL_DATASET`, `EVAL_SCORERS`, `EVAL_TRIALS`, `EVAL_MIN_SCORE`, `EVAL_MAX_DROP` | Variables (optional) | Repo-wide defaults for PRs that don't set them |
 
-Set variables yourself with `gh variable set <NAME> --body <value>`. **Ask the user to set
+Set variables yourself with `gh variable set <NAME> --body <value>`: `BRAINTRUST_PROJECT`,
+plus `EVAL_DATASET` and `EVAL_SCORERS` set to the dataset and scorer slugs from step 1, so
+PRs without a ```` ```braintrust ```` block still run on them. **Ask the user to set
 the secret themselves**, either in the repo's **Settings → Secrets and variables → Actions**
 or with `gh secret set BRAINTRUST_API_KEY` (which prompts for the value). Don't copy an API
 key into commands, files or logs.
@@ -188,7 +224,7 @@ key into commands, files or logs.
 Add any keys the app itself needs at runtime as more secrets, and pass them in the
 workflow's `env:` block.
 
-### 6. Open a test PR and confirm
+### 7. Open a test PR and confirm
 
 Push to a branch in the same repo (not a fork) and open a PR with a ```` ```braintrust ````
 block in the description. Then:
@@ -205,10 +241,9 @@ Don't merge the test PR unless the user asks.
 
 - **Every row errors, or scores 0 on both branches:** the dataset's `input` doesn't match
   what `task()` passes to the app (often a full trace instead of the user's request), or the
-  scorers read fields the dataset doesn't have. See Prerequisites.
+  scorers read fields the dataset doesn't have. See step 2.
 - **The PR fix shows up as a regression:** `expected` probably holds the app's original
   output copied from traces, not correct answers.
-
 - **"Add the BRAINTRUST_API_KEY secret…"**: the secret or variable is missing, or the PR
   came from a fork. GitHub doesn't give secrets to PRs from forks.
 - **The check passes or fails at random.** LLM judges are noisy on small datasets: about 10

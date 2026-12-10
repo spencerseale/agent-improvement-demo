@@ -1,13 +1,15 @@
-"""Template eval for PR evals. Copy to your repo (e.g. evals/eval_pr.py) and fill in TASK.
+"""Template eval for PR evals. Copy to your repo (e.g. evals/eval_pr.py), fill in the
+DEFAULT_* values with the dataset and scorers you created in Braintrust, and write task().
 
-    BRAINTRUST_PROJECT=<project> EVAL_DATASET=<dataset> bt eval evals/eval_pr.py
+    bt eval evals/eval_pr.py              # uses the defaults below
+    bt eval evals/eval_pr.py --first 3    # quick smoke test
 
-The CI workflow drives this file entirely through environment variables:
+The CI workflow overrides the defaults with environment variables:
 
-    BRAINTRUST_PROJECT     project that holds the dataset and saved scorers (required)
-    EVAL_DATASET           dataset name (required)
+    BRAINTRUST_PROJECT     project that holds the dataset and saved scorers
+    EVAL_DATASET           dataset name
     EVAL_DATASET_VERSION   pin the dataset version (optional; latest if unset)
-    EVAL_SCORERS           comma-separated scorer slugs (optional; all saved scorers if unset)
+    EVAL_SCORERS           comma-separated scorer slugs
     EVAL_SCORER_VERSIONS   JSON {slug: version} to pin scorer versions (optional)
     EVAL_TRIALS            runs per row (optional; default 1)
     EVAL_EXPERIMENT        experiment name (optional)
@@ -20,19 +22,26 @@ import subprocess
 
 from braintrust import Eval, init_dataset, init_function
 
-PROJECT = os.environ["BRAINTRUST_PROJECT"]
-DATASET = os.environ["EVAL_DATASET"]
+# FILL IN: the Braintrust project, dataset and scorers this eval runs on.
+DEFAULT_PROJECT = "<project>"
+DEFAULT_DATASET = "<dataset name>"
+DEFAULT_SCORERS = ["<scorer-slug>", "<scorer-slug>"]  # [] = every scorer in the project
+
+PROJECT = os.environ.get("BRAINTRUST_PROJECT") or DEFAULT_PROJECT
+DATASET = os.environ.get("EVAL_DATASET") or DEFAULT_DATASET
 DATASET_VERSION = os.environ.get("EVAL_DATASET_VERSION") or None
 SCORER_VERSIONS = json.loads(os.environ.get("EVAL_SCORER_VERSIONS") or "{}")
 TRIALS = int(os.environ.get("EVAL_TRIALS") or 1)
 
 
 def task(input, hooks):
-    """TODO: call your app/agent here and return its output for one dataset row.
+    """FILL IN: call your app's real entry point with one row's input and return its output.
 
-    Import your real entry point rather than reimplementing it, so the eval tests the
-    same code that ships.
+    Import the entry point rather than reimplementing it, so each branch's run tests that
+    branch's code. If the app reports an error, raise it so the row is recorded as an error.
     """
+    # from my_app import handle_request
+    # return handle_request(input)
     raise NotImplementedError("Replace task() with a call into your app.")
 
 
@@ -42,7 +51,8 @@ def saved_scorers() -> list:
         ["bt", "scorers", "list", "-p", PROJECT, "--json"], capture_output=True, text=True, check=True
     )
     saved = {s["slug"]: s["name"] for s in json.loads(result.stdout)}
-    wanted = [s.strip() for s in os.environ.get("EVAL_SCORERS", "").split(",") if s.strip()] or list(saved)
+    from_env = [s.strip() for s in os.environ.get("EVAL_SCORERS", "").split(",") if s.strip()]
+    wanted = from_env or DEFAULT_SCORERS or list(saved)
     missing = [s for s in wanted if s not in saved]
     if missing:
         raise RuntimeError(f"Scorers not found in {PROJECT}: {', '.join(missing)}")
