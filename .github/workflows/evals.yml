@@ -9,7 +9,7 @@
 #                                 (e.g. bt-workshop-jdoe)
 #
 # Optional repo variables (defaults for every PR):
-#   EVAL_DATASET    dataset name (default: newest pattern-* dataset in the project)
+#   EVAL_DATASET    dataset name (default: newest dataset starting with EVAL_DATASET_PREFIX)
 #   EVAL_SCORERS    comma-separated scorer slugs (default: every scorer in the project)
 #   EVAL_TRIALS     runs per row (default: 1)
 #   EVAL_MIN_SCORE  minimum average score for the PR (default: 0.8)
@@ -37,6 +37,10 @@ env:
   BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
   BRAINTRUST_PROJECT: ${{ vars.BRAINTRUST_PROJECT }}
   BRAINTRUST_NO_INPUT: "1"
+  # The eval file both runs execute, and (optional) the name prefix used to pick the
+  # newest dataset when neither the PR description nor EVAL_DATASET names one.
+  EVAL_FILE: evals/eval_patterns.py
+  EVAL_DATASET_PREFIX: pattern-
 
 jobs:
   config:
@@ -113,6 +117,8 @@ jobs:
         with:
           ref: ${{ matrix.sha }}
 
+      # Install the eval's dependencies. Change these two steps for other stacks
+      # (e.g. actions/setup-node + npm ci for a TypeScript eval).
       - uses: astral-sh/setup-uv@v6
 
       - name: Install dependencies
@@ -128,7 +134,7 @@ jobs:
         run: |
           slug=$(echo -n "$BRANCH" | tr -c 'A-Za-z0-9' '-')
           export EVAL_EXPERIMENT="pr${PR_NUMBER}-${slug}-${SHA:0:7}"
-          uv run bt eval evals/eval_patterns.py --jsonl | tee "results-${SIDE}.jsonl"
+          uv run bt eval "$EVAL_FILE" --jsonl | tee "results-${SIDE}.jsonl"
 
       - uses: actions/upload-artifact@v4
         if: always()

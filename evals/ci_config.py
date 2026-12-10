@@ -12,6 +12,8 @@ Reads an optional ```braintrust block from the pull request description (PR_BODY
 
 Every key is optional. Missing keys fall back to the repo variables (EVAL_DATASET,
 EVAL_SCORERS, EVAL_TRIALS, EVAL_MIN_SCORE, EVAL_MAX_DROP), then to the defaults below.
+With no dataset set anywhere, it uses the newest dataset whose name starts with
+EVAL_DATASET_PREFIX (if that is set).
 It then looks up the dataset's current version and each scorer's current version in
 Braintrust, so the base and head runs use exactly the same rows and scorer definitions.
 
@@ -25,6 +27,7 @@ import subprocess
 import sys
 
 PROJECT = os.environ.get("BRAINTRUST_PROJECT", "")
+DATASET_PREFIX = os.environ.get("EVAL_DATASET_PREFIX", "")
 KEYS = ("dataset", "dataset_version", "scorers", "trials", "min_score", "max_drop")
 DEFAULTS = {"trials": "1", "min_score": "0.8", "max_drop": "0.1"}
 
@@ -60,10 +63,13 @@ def main() -> None:
 
     datasets = bt_json("datasets", "list", "-p", PROJECT)
     if not config["dataset"]:
-        pattern_sets = [d for d in datasets if d["name"].startswith("pattern-")]
-        if not pattern_sets:
-            sys.exit(f"No pattern-* dataset in {PROJECT}, and none named in the PR description.")
-        config["dataset"] = max(pattern_sets, key=lambda d: d["created"])["name"]
+        candidates = [d for d in datasets if DATASET_PREFIX and d["name"].startswith(DATASET_PREFIX)]
+        if not candidates:
+            sys.exit(
+                f"No dataset chosen: set `dataset:` in the PR description or the EVAL_DATASET "
+                f"variable{f', or create a {DATASET_PREFIX}* dataset in {PROJECT}' if DATASET_PREFIX else ''}."
+            )
+        config["dataset"] = max(candidates, key=lambda d: d["created"])["name"]
     dataset = next((d for d in datasets if d["name"] == config["dataset"]), None)
     if dataset is None:
         sys.exit(f"No dataset named '{config['dataset']}' in {PROJECT}.")
