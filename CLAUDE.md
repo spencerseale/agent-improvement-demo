@@ -4,10 +4,12 @@ Workshop repo that introduces Braintrust. A marimo notebook (`workshop.py`) defi
 tool-using concierge agent, traces it with the Braintrust SDK, and seeds a project with traces.
 The resort data the agent serves lives in `data/resort.json`.
 Attendees then turn a Patterns finding into a dataset and run evals on it
-(`evals/eval_patterns.py`). On every pull request, `.github/workflows/evals.yml` runs that eval
-on both the base branch and the PR branch with pinned dataset and scorer versions
-(`evals/ci_config.py`, configured by a ```` ```braintrust ```` block in the PR description), then
-compares the two experiments and gates the PR (`evals/compare.py`).
+(`evals/eval_patterns.py`), then run those evals on every pull request.
+
+**CI/CD (PR evals):** follow `.claude/skills/braintrust-pr-evals/SKILL.md` for anything about
+the PR eval workflow, whether changing it here or setting it up in another repo. This repo's
+`.github/workflows/evals.yml`, `evals/ci_config.py` and `evals/compare.py` are that skill's
+setup, with `EVAL_FILE=evals/eval_patterns.py` and `EVAL_DATASET_PREFIX=pattern-`.
 
 ## Use the `bt` CLI for Braintrust
 
