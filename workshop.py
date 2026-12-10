@@ -235,7 +235,7 @@ def _(PARK_HOURS, RESERVATIONS, RESTAURANTS, RIDES):
             "kid_friendly": kid_friendly,
             "vegetarian": vegetarian,
         }
-        predicates = [lambda r: r[field] == value for field, value in requested.items() if value is not None]
+        predicates = [lambda r, field=field, value=value: r[field] == value for field, value in requested.items() if value is not None]
         return [r for r in RESTAURANTS if all(p(r) for p in predicates)]
 
     @braintrust.traced(type="tool")
