@@ -1,0 +1,10 @@
+[project]
+name = "bt-workshop"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.18.0",
+    "braintrust>=0.55.0",
+    "marimo>=0.26.1",
+    "python-dotenv>=1.2.4",
+]

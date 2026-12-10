@@ -1,0 +1,188 @@
+# PR evals: run the Braintrust eval on the PR's base branch AND on the PR branch,
+# compare the two experiments, comment the result on the PR, and fail the check if
+# the PR scores too low or drops too far below the base branch.
+#
+# Required repo settings (Settings → Secrets and variables → Actions):
+#   secret   BRAINTRUST_API_KEY   Braintrust API key (logs experiments, calls the model
+#                                 through the Braintrust gateway)
+#   variable BRAINTRUST_PROJECT   Braintrust project with the dataset and scorers
+#                                 (e.g. bt-workshop-jdoe)
+#
+# Optional repo variables (defaults for every PR):
+#   EVAL_DATASET    dataset name (default: newest pattern-* dataset in the project)
+#   EVAL_SCORERS    comma-separated scorer slugs (default: every scorer in the project)
+#   EVAL_TRIALS     runs per row (default: 1)
+#   EVAL_MIN_SCORE  minimum average score for the PR (default: 0.8)
+#   EVAL_MAX_DROP   largest allowed drop vs the base branch (default: 0.1)
+#
+# Any of these can be overridden per PR with a ```braintrust block in the PR
+# description. See evals/ci_config.py.
+name: PR evals
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  # A new push cancels the previous run. Title-only edits get their own group so they
+  # don't cancel a real run (their jobs are skipped anyway).
+  group: pr-evals-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && github.event.changes.body == null && 'title-edit' || 'eval' }}
+  cancel-in-progress: true
+
+env:
+  BRAINTRUST_API_KEY: ${{ secrets.BRAINTRUST_API_KEY }}
+  BRAINTRUST_PROJECT: ${{ vars.BRAINTRUST_PROJECT }}
+  BRAINTRUST_NO_INPUT: "1"
+
+jobs:
+  config:
+    name: Resolve eval settings
+    # Re-run on description edits, but not on title-only edits.
+    if: github.event.action != 'edited' || github.event.changes.body != null
+    runs-on: ubuntu-latest
+    outputs:
+      dataset: ${{ steps.config.outputs.dataset }}
+      dataset_version: ${{ steps.config.outputs.dataset_version }}
+      scorers: ${{ steps.config.outputs.scorers }}
+      scorer_versions: ${{ steps.config.outputs.scorer_versions }}
+      trials: ${{ steps.config.outputs.trials }}
+      min_score: ${{ steps.config.outputs.min_score }}
+      max_drop: ${{ steps.config.outputs.max_drop }}
+      source: ${{ steps.config.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Check settings
+        run: |
+          if [ -z "$BRAINTRUST_API_KEY" ] || [ -z "$BRAINTRUST_PROJECT" ]; then
+            echo "::error::Add the BRAINTRUST_API_KEY secret and the BRAINTRUST_PROJECT variable to this repo."
+            exit 1
+          fi
+
+      - name: Install the Braintrust CLI
+        run: |
+          curl -fsSL https://bt.dev/cli/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Read the PR description and pin versions
+        id: config
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          EVAL_DATASET: ${{ vars.EVAL_DATASET }}
+          EVAL_SCORERS: ${{ vars.EVAL_SCORERS }}
+          EVAL_TRIALS: ${{ vars.EVAL_TRIALS }}
+          EVAL_MIN_SCORE: ${{ vars.EVAL_MIN_SCORE }}
+          EVAL_MAX_DROP: ${{ vars.EVAL_MAX_DROP }}
+        run: python3 evals/ci_config.py
+
+  eval:
+    name: Eval (${{ matrix.side }})
+    needs: config
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            sha: ${{ github.event.pull_request.base.sha }}
+            branch: ${{ github.event.pull_request.base.ref }}
+          - side: head
+            sha: ${{ github.event.pull_request.head.sha }}
+            branch: ${{ github.event.pull_request.head.ref }}
+    env:
+      EVAL_DATASET: ${{ needs.config.outputs.dataset }}
+      EVAL_DATASET_VERSION: ${{ needs.config.outputs.dataset_version }}
+      EVAL_SCORERS: ${{ needs.config.outputs.scorers }}
+      EVAL_SCORER_VERSIONS: ${{ needs.config.outputs.scorer_versions }}
+      EVAL_TRIALS: ${{ needs.config.outputs.trials }}
+      EVAL_GIT_REF: ${{ matrix.branch }}@${{ matrix.sha }}
+      SIDE: ${{ matrix.side }}
+      BRANCH: ${{ matrix.branch }}
+      SHA: ${{ matrix.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Install the Braintrust CLI
+        run: |
+          curl -fsSL https://bt.dev/cli/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Run the eval on ${{ matrix.branch }}
+        run: |
+          slug=$(echo -n "$BRANCH" | tr -c 'A-Za-z0-9' '-')
+          export EVAL_EXPERIMENT="pr${PR_NUMBER}-${slug}-${SHA:0:7}"
+          uv run bt eval evals/eval_patterns.py --jsonl | tee "results-${SIDE}.jsonl"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.side }}
+          path: results-${{ matrix.side }}.jsonl
+          if-no-files-found: ignore
+
+  compare:
+    name: Compare and comment
+    needs: [config, eval]
+    if: always() && needs.config.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      EVAL_DATASET: ${{ needs.config.outputs.dataset }}
+      EVAL_DATASET_VERSION: ${{ needs.config.outputs.dataset_version }}
+      EVAL_SCORERS: ${{ needs.config.outputs.scorers }}
+      EVAL_TRIALS: ${{ needs.config.outputs.trials }}
+      CONFIG_SOURCE: ${{ needs.config.outputs.source }}
+      MIN_SCORE: ${{ needs.config.outputs.min_score }}
+      MAX_DROP: ${{ needs.config.outputs.max_drop }}
+      BASE_LABEL: ${{ github.event.pull_request.base.ref }}
+      HEAD_LABEL: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Install the Braintrust CLI
+        run: |
+          curl -fsSL https://bt.dev/cli/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+
+      - name: Compare the two experiments
+        id: compare
+        run: python3 evals/compare.py results-base.jsonl results-head.jsonl
+
+      - name: Comment on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --edit-last --body-file comment.md \
+            || gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file comment.md
+
+      - name: Gate
+        run: |
+          if [ "${{ steps.compare.outputs.result }}" != "pass" ]; then
+            echo "::error::PR evals failed. See the PR comment or job summary."
+            exit 1
+          fi

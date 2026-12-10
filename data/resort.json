@@ -1,0 +1,166 @@
+{
+  "rides": {
+    "comet coaster": {
+      "wait_minutes": 45,
+      "status": "operating",
+      "height_req_in": 48
+    },
+    "pirate lagoon": {
+      "wait_minutes": 20,
+      "status": "operating",
+      "height_req_in": 0
+    },
+    "sky tower drop": {
+      "wait_minutes": 0,
+      "status": "closed for maintenance",
+      "height_req_in": 52
+    },
+    "enchanted carousel": {
+      "wait_minutes": 5,
+      "status": "operating",
+      "height_req_in": 0
+    },
+    "galaxy racers": {
+      "wait_minutes": 70,
+      "status": "operating",
+      "height_req_in": 42
+    },
+    "jungle river cruise": {
+      "wait_minutes": 30,
+      "status": "operating",
+      "height_req_in": 0
+    },
+    "thunder canyon rapids": {
+      "wait_minutes": 55,
+      "status": "operating",
+      "height_req_in": 46
+    },
+    "starlight wheel": {
+      "wait_minutes": 10,
+      "status": "operating",
+      "height_req_in": 0
+    }
+  },
+  "park_hours": {
+    "starlight park": {
+      "open": "9:00 AM",
+      "close": "10:00 PM",
+      "fireworks": "9:30 PM"
+    },
+    "harbor waterpark": {
+      "open": "10:00 AM",
+      "close": "6:00 PM",
+      "fireworks": null
+    }
+  },
+  "restaurants": [
+    {
+      "name": "Moonbeam Diner",
+      "cuisine": "american",
+      "price": "$",
+      "kid_friendly": true,
+      "vegetarian": true
+    },
+    {
+      "name": "Sunrise Cafe",
+      "cuisine": "american",
+      "price": "$",
+      "kid_friendly": true,
+      "vegetarian": true
+    },
+    {
+      "name": "Coral Table",
+      "cuisine": "seafood",
+      "price": "$$$",
+      "kid_friendly": false,
+      "vegetarian": false
+    },
+    {
+      "name": "Harborside Fish Shack",
+      "cuisine": "seafood",
+      "price": "$",
+      "kid_friendly": true,
+      "vegetarian": false
+    },
+    {
+      "name": "Lantern Noodle House",
+      "cuisine": "asian",
+      "price": "$$",
+      "kid_friendly": true,
+      "vegetarian": true
+    },
+    {
+      "name": "Sakura Grill",
+      "cuisine": "asian",
+      "price": "$$$",
+      "kid_friendly": false,
+      "vegetarian": false
+    },
+    {
+      "name": "Trailhead BBQ",
+      "cuisine": "bbq",
+      "price": "$$",
+      "kid_friendly": true,
+      "vegetarian": false
+    },
+    {
+      "name": "Garden Terrace",
+      "cuisine": "mediterranean",
+      "price": "$$",
+      "kid_friendly": true,
+      "vegetarian": true
+    },
+    {
+      "name": "Little Comet Pizza",
+      "cuisine": "italian",
+      "price": "$",
+      "kid_friendly": true,
+      "vegetarian": true
+    },
+    {
+      "name": "Bella Stella Trattoria",
+      "cuisine": "italian",
+      "price": "$$$",
+      "kid_friendly": false,
+      "vegetarian": true
+    }
+  ],
+  "reservations": {
+    "SR-1001": {
+      "guest": "Alvarez",
+      "hotel": "Lakeside Lodge",
+      "check_in": "2026-12-16",
+      "nights": 3
+    },
+    "SR-1002": {
+      "guest": "Chen",
+      "hotel": "Starlight Grand",
+      "check_in": "2026-12-18",
+      "nights": 5
+    },
+    "SR-1003": {
+      "guest": "Okafor",
+      "hotel": "Lakeside Lodge",
+      "check_in": "2026-12-20",
+      "nights": 2
+    },
+    "SR-1004": {
+      "guest": "Patel",
+      "hotel": "Harbor View Inn",
+      "check_in": "2026-12-17",
+      "nights": 4
+    },
+    "SR-1005": {
+      "guest": "Nguyen",
+      "hotel": "Starlight Grand",
+      "check_in": "2026-12-22",
+      "nights": 7
+    },
+    "SR-1006": {
+      "guest": "Johansson",
+      "hotel": "Harbor View Inn",
+      "check_in": "2026-12-19",
+      "nights": 1
+    }
+  }
+}
