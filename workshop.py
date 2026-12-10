@@ -1144,22 +1144,26 @@ def _(dataset_name_input, scorers):
     ```braintrust
     dataset: {dataset_name_input.value}
     scorers: {_slugs}
-    trials: 1
-    min_score: 0.8
+    trials: 3
+    min_score: 0.7
     max_drop: 0.1
     ```
     EOF
     gh pr checks --watch
     ~~~
 
+    `trials: 3` runs every row three times and averages the scores. An LLM judge on 10
+    rows can move about 10 points between identical runs, so this keeps the check from
+    flipping on noise.
+
     **4. Read the result.** The PR gets a comment comparing `main` with
     `fix-concierge`, scorer by scorer. `main` should score around 65% and your branch
     around 85% or more, so the check passes. Both experiments are also in your
     Braintrust project, next to the ones you ran from this notebook.
 
-    **5. Try changing the settings.** Edit the PR description, for example
-    `trials: 3` to run each row three times, or drop a scorer from `scorers:`. Saving
-    the description re-runs the check with the new settings.
+    **5. Try changing the settings.** Edit the PR description, for example drop a
+    scorer from `scorers:` or raise `min_score`. Saving the description re-runs the
+    check with the new settings.
     """)
 
 
